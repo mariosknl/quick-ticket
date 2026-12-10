@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getPriorityClass } from "@/utils/ui";
-import type { Ticket } from "@/generated/prisma";
+import type { Ticket } from "@/generated/prisma/client";
 
 type TicketItemProps = {
   ticket: Ticket;
@@ -32,11 +32,7 @@ const TicketItem = ({ ticket }: TicketItemProps) => {
         </div>
         <Link
           href={`/tickets/${ticket.id}`}
-          className={`inline-block mt-2 text-sm px-3 py-1 rounded transition text-center ${
-            isClosed
-              ? "bg-gray-400 text-gray-700 cursor-not-allowed pointer-events-none"
-              : "bg-blue-600 text-white hover:bg-blue-700 "
-          }`}
+          className="inline-block mt-2 bg-blue-600 text-white text-sm px-3 py-1 rounded hover:bg-blue-700 transition text-center"
         >
           View Ticket
         </Link>

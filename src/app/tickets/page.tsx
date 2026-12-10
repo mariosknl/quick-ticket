@@ -20,7 +20,7 @@ const TicketsPage = async () => {
       {tickets.length === 0 ? (
         <p className="text-center text-gray-600">No tickets yet</p>
       ) : (
-        <div className="space-y-4 max-w-3xl-mx-auto">
+        <div className="space-y-4 max-w-3xl mx-auto">
           {tickets.map((ticket) => (
             <TicketItem key={ticket.id} ticket={ticket} />
           ))}
