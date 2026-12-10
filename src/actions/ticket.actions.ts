@@ -1,9 +1,13 @@
 "use server";
-import * as Sentry from "@sentry/nextjs";
-import { prisma } from "@/db/prisma";
+import {
+  DATABASE_NOT_CONFIGURED_MESSAGE,
+  isDatabaseConfigured,
+  prisma,
+} from "@/db/prisma";
 import { revalidatePath } from "next/cache";
 import { logEvent } from "@/utils/sentry";
 import { getCurrentUser } from "@/lib/current-user";
+import { isTicketOwner } from "@/lib/ticket-access";
 
 export async function createTicket(
   prevState: { success: boolean; message: string },
@@ -32,6 +36,10 @@ export async function createTicket(
         "warning"
       );
       return { success: false, message: "All fields are required" };
+    }
+
+    if (!isDatabaseConfigured()) {
+      return { success: false, message: DATABASE_NOT_CONFIGURED_MESSAGE };
     }
 
     // Create the ticket
@@ -109,12 +117,39 @@ export async function getTickets() {
 
 export async function getTicketById(id: string) {
   try {
-    const ticket = await prisma.ticket.findUnique({
-      where: { id: Number(id) },
+    const user = await getCurrentUser();
+
+    if (!user) {
+      logEvent(
+        "Unauthorized access to ticket details",
+        "ticket",
+        { ticketId: id },
+        "warning"
+      );
+      return null;
+    }
+
+    const ticketId = Number(id);
+
+    if (!Number.isInteger(ticketId)) {
+      logEvent("Invalid ticket ID", "ticket", { ticketId: id }, "warning");
+      return null;
+    }
+
+    const ticket = await prisma.ticket.findFirst({
+      where: {
+        id: ticketId,
+        userId: user.id,
+      },
     });
 
     if (!ticket) {
-      logEvent("Ticket not found", "ticket", { ticketId: id }, "warning");
+      logEvent(
+        "Ticket not found",
+        "ticket",
+        { ticketId: id, userId: user.id },
+        "warning"
+      );
     }
 
     return ticket;
@@ -137,7 +172,7 @@ export async function closeTicket(
 ): Promise<{ success: boolean; message: string }> {
   const ticketId = Number(formData.get("ticketId"));
 
-  if (!ticketId) {
+  if (!Number.isInteger(ticketId)) {
     logEvent("Missing ticket ID", "ticket", {}, "warning");
     return { success: false, message: "Ticket ID is required" };
   }
@@ -149,31 +184,50 @@ export async function closeTicket(
     return { success: false, message: "Unauthorized" };
   }
 
-  const ticket = await prisma.ticket.findUnique({
-    where: {
-      id: ticketId,
-    },
-  });
-
-  if (!ticket || ticket.userId !== user.id) {
-    logEvent(
-      "Unauthorized ticket close attempt",
-      "ticket",
-      { ticketId, userId: user.id },
-      "warning"
-    );
-    return { success: false, message: "Unauthorized" };
+  if (!isDatabaseConfigured()) {
+    return { success: false, message: DATABASE_NOT_CONFIGURED_MESSAGE };
   }
 
-  await prisma.ticket.update({
-    where: { id: ticketId },
-    data: {
-      status: "Closed",
-    },
-  });
+  try {
+    const ticket = await prisma.ticket.findUnique({
+      where: {
+        id: ticketId,
+      },
+    });
 
-  revalidatePath("/tickets");
-  revalidatePath(`/tickets/${ticketId}`);
+    if (!isTicketOwner(ticket, user.id)) {
+      logEvent(
+        "Unauthorized ticket close attempt",
+        "ticket",
+        { ticketId, userId: user.id },
+        "warning"
+      );
+      return { success: false, message: "Unauthorized" };
+    }
 
-  return { success: true, message: "Ticket closed successfully" };
+    await prisma.ticket.update({
+      where: { id: ticketId },
+      data: {
+        status: "Closed",
+      },
+    });
+
+    revalidatePath("/tickets");
+    revalidatePath(`/tickets/${ticketId}`);
+
+    return { success: true, message: "Ticket closed successfully" };
+  } catch (error) {
+    logEvent(
+      "An error occured while closing the ticket",
+      "ticket",
+      { ticketId },
+      "error",
+      error
+    );
+
+    return {
+      success: false,
+      message: "An error occurred while closing the ticket",
+    };
+  }
 }

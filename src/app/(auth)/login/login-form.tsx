@@ -19,6 +19,7 @@ const LoginForm = () => {
     if (state.success) {
       toast.success("Login successful!");
       router.push("/tickets");
+      router.refresh();
     } else if (state.message) {
       toast.error(state.message);
     }
@@ -45,7 +46,7 @@ const LoginForm = () => {
             type="password"
             name="password"
             placeholder="Password"
-            autoComplete="new-password"
+            autoComplete="current-password"
             required
           />
           <button

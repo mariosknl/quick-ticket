@@ -1,14 +1,28 @@
 "use server";
 
-import { prisma } from "@/db/prisma";
+import {
+  DATABASE_NOT_CONFIGURED_MESSAGE,
+  isDatabaseConfigured,
+  prisma,
+} from "@/db/prisma";
 import bcrypt from "bcryptjs";
+import { redirect } from "next/navigation";
 import { logEvent } from "@/utils/sentry";
 import { signAuthToken, setAuthCookie, removeAuthCookie } from "@/lib/auth";
+import { MissingAuthSecretError } from "@/lib/auth-secret";
 
 type ResponseResult = {
   success: boolean;
   message: string;
 };
+
+function actionError(error: unknown, fallback: string): ResponseResult {
+  if (error instanceof MissingAuthSecretError) {
+    return { success: false, message: error.message };
+  }
+
+  return { success: false, message: fallback };
+}
 
 // register a new user
 export async function registerUser(
@@ -28,6 +42,10 @@ export async function registerUser(
         "warning"
       );
       return { success: false, message: "Missing required fields" };
+    }
+
+    if (!isDatabaseConfigured()) {
+      return { success: false, message: DATABASE_NOT_CONFIGURED_MESSAGE };
     }
 
     // check if user already exists
@@ -77,10 +95,7 @@ export async function registerUser(
       "error",
       error
     );
-    return {
-      success: false,
-      message: "Something went wrong, please try again",
-    };
+    return actionError(error, "Something went wrong, please try again");
   }
 }
 
@@ -93,13 +108,14 @@ export async function logoutUser(): Promise<{
     await removeAuthCookie();
 
     logEvent("User logged out successfully", "auth", {}, "info");
-
-    return { success: true, message: "Logout Successful" };
   } catch (error) {
     logEvent("Unexpected error during logout", "auth", {}, "error", error);
 
     return { success: false, message: "Logout failed. Please try again" };
   }
+
+  // redirect() throws, so it must stay outside the try/catch above.
+  redirect("/");
 }
 
 // Log user in
@@ -119,6 +135,10 @@ export async function loginUser(
         "warning"
       );
       return { success: false, message: "Email and password are required" };
+    }
+
+    if (!isDatabaseConfigured()) {
+      return { success: false, message: DATABASE_NOT_CONFIGURED_MESSAGE };
     }
 
     const user = await prisma.user.findUnique({
@@ -156,6 +176,6 @@ export async function loginUser(
   } catch (error) {
     logEvent("Unexpected error during login", "auth", {}, "error", error);
 
-    return { success: false, message: "Error during log in" };
+    return actionError(error, "Error during log in");
   }
 }

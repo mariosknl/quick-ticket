@@ -1,21 +1,32 @@
-import { SignJWT, jwtVerify } from "jose";
+import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import { cookies } from "next/headers";
 import { logEvent } from "@/utils/sentry";
+import {
+  getAuthSecretKey,
+  MissingAuthSecretError,
+} from "@/lib/auth-secret";
 
-const secret = new TextEncoder().encode(process.env.AUTH_SECRET);
 const cookieName = "auth-token";
 
+type AuthTokenPayload = JWTPayload & {
+  userId: string;
+};
+
 // Encrypt and sign token
-export async function signAuthToken(payload: any) {
+export async function signAuthToken(payload: AuthTokenPayload) {
   try {
     const token = await new SignJWT(payload)
       .setProtectedHeader({ alg: "HS256" })
       .setIssuedAt()
       .setExpirationTime("7d")
-      .sign(secret);
+      .sign(getAuthSecretKey());
 
     return token;
   } catch (error) {
+    if (error instanceof MissingAuthSecretError) {
+      throw error;
+    }
+
     logEvent("Token signing failed", "auth", { payload }, "error", error);
     throw new Error("Token signing failed");
   }
@@ -24,10 +35,14 @@ export async function signAuthToken(payload: any) {
 // Decrypt and verify token
 export async function verifyAuthToken<T>(token: string): Promise<T> {
   try {
-    const { payload } = await jwtVerify(token, secret);
+    const { payload } = await jwtVerify(token, getAuthSecretKey());
 
     return payload as T;
   } catch (error) {
+    if (error instanceof MissingAuthSecretError) {
+      throw error;
+    }
+
     logEvent(
       "Token decryption failed",
       "auth",

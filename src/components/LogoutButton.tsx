@@ -13,9 +13,7 @@ const LogoutButton = () => {
   const [state, formAction] = useActionState(logoutUser, initialState);
 
   useEffect(() => {
-    if (state.success) {
-      toast.success("Logout successful");
-    } else if (state.message) {
+    if (state.message && !state.success) {
       toast.error(state.message);
     }
   }, [state]);
